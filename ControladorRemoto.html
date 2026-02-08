@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Control Remoto PeerJS</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        /* Estilos del controlador (se mantienen igual) */
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #282c34;
+            color: white;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+            user-select: none;
+        }
+        #peer-info {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        #remote-area {
+            width: 90vw;
+            height: 70vh;
+            background-color: #1e1e24;
+            border: 4px solid #00bcd4;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2em;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    
+    <div id="peer-info">
+        <h3>Control Remoto: Esquiva la Lluvia Azul</h3>
+        <p>Estado: <span id="status">Desconectado</span></p>
+        <input type="text" id="target-id" placeholder="ID del PC">
+        <button id="connect-button">Conectar</button>
+    </div>
+
+    <div id="remote-area">
+        Toca y arrastra aquí para mover a tu jugador
+    </div>
+
+    <script>
+        const TARGET_WIDTH = 1200; // El ancho del canvas del PC
+        const TARGET_HEIGHT = 800; // El alto del canvas del PC
+        
+        let peer = null;
+        let conn = null;
+        const statusDisplay = document.getElementById('status');
+        const remoteArea = document.getElementById('remote-area');
+        const connectButton = document.getElementById('connect-button');
+        const targetIdInput = document.getElementById('target-id');
+
+        // Función para enviar coordenadas al PC (Servidor)
+        function sendMovement(x, y) {
+            if (conn && conn.open) {
+                // Mapeamos las coordenadas de la Tablet al tamaño del Canvas del PC (1200x800)
+                const areaRect = remoteArea.getBoundingClientRect();
+                
+                // Mapeo proporcional
+                const mappedX = (x - areaRect.left) / areaRect.width * TARGET_WIDTH;
+                const mappedY = (y - areaRect.top) / areaRect.height * TARGET_HEIGHT;
+                
+                conn.send({ 
+                    type: 'move', 
+                    x: Math.max(0, Math.min(TARGET_WIDTH, mappedX)),
+                    y: Math.max(0, Math.min(TARGET_HEIGHT, mappedY))
+                });
+            }
+        }
+        
+        // Inicialización y manejo de conexión
+        connectButton.addEventListener('click', () => {
+            const targetId = targetIdInput.value.trim();
+            if (!targetId) {
+                alert('Introduce el ID del PC para conectar.');
+                return;
+            }
+
+            if (peer) peer.destroy(); // Limpiar peer anterior si existe
+            
+            peer = new Peer({ secure: true }); // Crear nueva instancia PeerJS
+            
+            peer.on('open', (id) => {
+                statusDisplay.textContent = `Intentando conectar a ${targetId}...`;
+                // Intenta conectar al ID del PC
+                conn = peer.connect(targetId);
+                
+                conn.on('open', () => {
+                    statusDisplay.textContent = 'Conectado. ¡A jugar!';
+                    remoteArea.style.backgroundColor = '#4CAF50';
+                    remoteArea.textContent = 'Moviendo Jugador';
+                    targetIdInput.disabled = true;
+                    connectButton.disabled = true;
+                });
+
+                conn.on('error', (err) => {
+                    statusDisplay.textContent = 'Error de conexión';
+                    console.error('Error de conexión:', err);
+                });
+
+                conn.on('close', () => {
+                    statusDisplay.textContent = 'Desconectado';
+                    remoteArea.style.backgroundColor = '#1e1e24';
+                    remoteArea.textContent = 'Conexión perdida. Recarga.';
+                    targetIdInput.disabled = false;
+                    connectButton.disabled = false;
+                });
+            });
+
+            peer.on('error', (err) => {
+                statusDisplay.textContent = 'Error en PeerJS';
+                console.error('Error fatal de PeerJS:', err);
+            });
+        });
+
+        // Eventos de control táctil y ratón
+        const handleMove = (e) => {
+            if (conn && conn.open) {
+                let clientX, clientY;
+                
+                if (e.touches && e.touches.length > 0) {
+                    // Touch
+                    clientX = e.touches[0].clientX;
+                    clientY = e.touches[0].clientY;
+                    e.preventDefault(); 
+                } else {
+                    // Mouse
+                    clientX = e.clientX;
+                    clientY = e.clientY;
+                }
+                
+                sendMovement(clientX, clientY);
+            }
+        };
+
+        remoteArea.addEventListener('touchmove', handleMove);
+        remoteArea.addEventListener('mousemove', (e) => {
+            if (e.buttons === 1) { // Solo si el botón primario del ratón está presionado
+                handleMove(e);
+            }
+        });
+    </script>
+</body>
+</html>
